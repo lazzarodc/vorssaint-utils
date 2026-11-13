@@ -123,7 +123,9 @@ final class AgentMonitor: ObservableObject {
             guard parts.count == 6,
                   let pid = Int32(parts[0]),
                   let ppid = Int32(parts[1]),
-                  let cpu = Double(parts[2]) else { continue }
+                  // ps formats %cpu with the inherited locale: "0,4" under
+                  // pt_BR when the app is launched from a terminal.
+                  let cpu = Double(parts[2].replacingOccurrences(of: ",", with: ".")) else { continue }
             let tty = parts[3] == "??" ? nil : String(parts[3])
             let args = String(parts[5])
             // Store the full args, not a space-split first token: app bundle

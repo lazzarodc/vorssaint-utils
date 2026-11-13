@@ -137,6 +137,13 @@ struct MonitorTests {
         """
         precondition(AgentMonitor.processTable(nested, enabled: [.codex]).candidates.map(\.pid) == [910, 911],
                      "independent terminal sessions must not be deduplicated by provider alone")
+        let commaDecimal = """
+        920 1 0,0 ttys010 01-02:05:51 claude
+        921 1 7,7 ttys011 00:48 codex
+        """
+        let localized = AgentMonitor.processTable(commaDecimal, enabled: [.claude, .codex]).candidates
+        precondition(localized.map(\.pid) == [920, 921] && localized.last?.cpu == 7.7,
+                     "ps under a comma-decimal locale (pt_BR) must still yield sessions")
         let domain = "com.vorssaint.tests.sessions.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: domain)!
         defer { defaults.removePersistentDomain(forName: domain) }
