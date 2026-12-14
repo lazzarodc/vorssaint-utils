@@ -787,3 +787,17 @@ struct SessionPulsingDot: View {
             }
     }
 }
+
+struct NotchAgentStatusIndicator: View {
+    let status: AgentStatus
+    @ObservedObject private var l10n = L10n.shared
+    private var label: String {
+        NotchAgentStrings.session(status == .working ? .working : status == .waiting ? .waiting : .idle, language: l10n.language)
+    }
+    var body: some View {
+        Circle()
+            .fill(status == .idle ? .clear : status.color)
+            .overlay { if status == .idle { Circle().strokeBorder(status.color, lineWidth: 1.5) } }
+            .frame(width: 7, height: 7).help(label).accessibilityLabel(label)
+    }
+}

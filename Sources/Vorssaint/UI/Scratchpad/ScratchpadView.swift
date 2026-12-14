@@ -296,7 +296,10 @@ struct ScratchpadView: View {
                             continuesLists: true,
                             onCommandReturn: { service.togglePreview() },
                             isActive: !service.isPreviewing,
-                            onCreate: { ScratchpadService.shared.registerTextView($0) })
+                            onCreate: { view in
+                                PlainTextEditor.trackDocument(in: view, text: service.$text) { [service] in service.selectedPadID }
+                                service.registerTextView(view)
+                            })
                 .opacity(service.isPreviewing ? 0 : 1)
                 .allowsHitTesting(!service.isPreviewing)
                 .accessibilityHidden(service.isPreviewing)
@@ -318,6 +321,7 @@ struct ScratchpadView: View {
                 MarkdownPreview(blocks: ScratchpadSupport.markdownPreview(service.text),
                                 baseSize: textSize,
                                 taskStates: (done: text.taskDone, notDone: text.taskNotDone),
+                                documentUndo: { [service] in service.editorUndoManager },
                                 onToggleTask: { service.toggleTask(box: $0) })
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
@@ -584,6 +588,8 @@ struct MarkdownPreview: NSViewRepresentable {
     var textInset = NSSize(width: 7, height: 2)
     /// How a task's checkbox tells VoiceOver it is done or not.
     let taskStates: (done: String, notDone: String)
+    /// Nil where there is no document to undo in, like a conversation.
+    var documentUndo: () -> UndoManager? = { nil }
     /// Called with the text offset of the box whose checkbox is clicked; the
     /// owner edits the text, and the preview follows from it.
     var onToggleTask: ((Int) -> Void)?
@@ -604,10 +610,11 @@ struct MarkdownPreview: NSViewRepresentable {
         textView.textContainer?.widthTracksTextView = true
         textView.textContainer?.containerSize = NSSize(width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
         scroll.documentView = textView
-        textView.onToggleTask = onToggleTask
+        connect(textView, to: context.coordinator)
         textView.delegate = context.coordinator
         textView.drawsBackground = false
         textView.isEditable = false
+        textView.allowsUndo = true
         textView.isSelectable = true
         textView.isRichText = true
         textView.textContainerInset = textInset
@@ -618,12 +625,11 @@ struct MarkdownPreview: NSViewRepresentable {
     }
 
     func updateNSView(_ nsView: NSScrollView, context: Context) {
-        guard let textView = nsView.documentView as? NSTextView else { return }
+        guard let textView = nsView.documentView as? TaskPreviewTextView else { return }
         nsView.hasVerticalScroller = !fitsContent
         textView.textContainerInset = textInset
         textView.textContainer?.lineFragmentPadding = fitsContent ? 0 : PlainTextEditor.lineFragmentPadding
-        context.coordinator.onToggleTask = onToggleTask
-        (textView as? TaskPreviewTextView)?.onToggleTask = onToggleTask
+        connect(textView, to: context.coordinator)
         context.coordinator.show(blocks, base: baseSize, taskStates: taskStates, in: textView)
     }
 
@@ -638,10 +644,17 @@ struct MarkdownPreview: NSViewRepresentable {
         return CGSize(width: width, height: max(1, ceil(layout.usedRect(for: container).height + textInset.height * 2)))
     }
 
-    func makeCoordinator() -> Coordinator {
-        let coordinator = Coordinator()
-        coordinator.onToggleTask = onToggleTask
-        return coordinator
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    private func connect(_ view: TaskPreviewTextView, to coordinator: Coordinator) {
+        coordinator.documentUndo = documentUndo
+        view.onToggleTask = onToggleTask.map { toggle in
+            { [weak view] box in
+                view?.focusForUndo()
+                toggle(box)
+            }
+        }
+        coordinator.onToggleTask = view.onToggleTask
     }
 
     /// Where a list item's text starts, which is where the items nested under
@@ -835,6 +848,10 @@ struct MarkdownPreview: NSViewRepresentable {
 
     final class Coordinator: NSObject, NSTextViewDelegate {
         var onToggleTask: ((Int) -> Void)?
+        var documentUndo: (() -> UndoManager?)?
+
+        func undoManager(for view: NSTextView) -> UndoManager? { documentUndo?() }
+
         /// What the reading was last drawn from. Every render makes new
         /// checkbox attachments, and two attachments never compare equal, so
         /// the drawn text cannot tell an unchanged reading from a new one;
@@ -893,6 +910,19 @@ final class TaskBoxAttachment: NSTextAttachment {
 /// pointer over one becomes a hand, as over any button of the island.
 final class TaskPreviewTextView: NSTextView {
     var onToggleTask: ((Int) -> Void)?
+
+    // The hidden editor gives up focus when preview opens. Keep Undo and
+    // Redo on its document without taking focus from another field.
+    override func viewDidMoveToWindow() {
+        super.viewDidMoveToWindow()
+        focusForUndo()
+    }
+
+    func focusForUndo() {
+        guard let window, window.isKeyWindow, window.firstResponder === window else { return }
+        window.makeFirstResponder(self)
+    }
+
     private var pointerArea: NSTrackingArea?
     /// Kept while their boxes stay, so the one VoiceOver is on lives on.
     private var boxElements: [Int: BoxElement] = [:]

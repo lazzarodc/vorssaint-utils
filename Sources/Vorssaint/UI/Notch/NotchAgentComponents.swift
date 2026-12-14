@@ -12,6 +12,7 @@ extension AgentProvider {
         case .codex: return Color(red: 0.49, green: 0.60, blue: 1.0)
         case .opencode: return Color(red: 0.06, green: 0.73, blue: 0.51)
         case .copilot: return Color(red: 0.30, green: 0.78, blue: 0.68)
+        case .cursor: return Color(red: 0.42, green: 0.48, blue: 0.78)
         }
     }
 }
@@ -377,6 +378,7 @@ private extension AgentProvider {
         case .codex: return AgentCodexServer.appIdentifiers
         case .opencode: return ["ai.opencode.desktop", "ai.opencode.desktop.beta", "ai.opencode.desktop.dev"]
         case .copilot: return ["com.github.githubapp"]
+        case .cursor: return ["com.todesktop.230313mzl4w4u92"]
         }
     }
 
@@ -392,6 +394,7 @@ private extension AgentProvider {
         // The OpenCode app shows nothing in the menu bar; its icon stands in.
         case .opencode: return []
         case .copilot: return []
+        case .cursor: return []
         }
     }
 }
@@ -427,7 +430,6 @@ struct NotchAgentMark: View {
     }
 }
 
-
 /// Shared alignment and hit target for both AI Agents detail panels.
 struct NotchAgentBackButton: View {
     let action: () -> Void
@@ -441,16 +443,3 @@ struct NotchAgentBackButton: View {
     }
 }
 
-struct NotchAgentStatusIndicator: View {
-    let status: AgentStatus
-    @ObservedObject private var l10n = L10n.shared
-    private var label: String {
-        NotchAgentStrings.session(status == .working ? .working : status == .waiting ? .waiting : .idle, language: l10n.language)
-    }
-    var body: some View {
-        Circle()
-            .fill(status == .idle ? .clear : status.color)
-            .overlay { if status == .idle { Circle().strokeBorder(status.color, lineWidth: 1.5) } }
-            .frame(width: 7, height: 7).help(label).accessibilityLabel(label)
-    }
-}
